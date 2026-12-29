@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>观澜 · 全球简报</title>
+<link rel="icon" href="/mark.svg">
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+</head>
+<body>
+<a class="skip" href="#feed">跳至报道列表</a>
+<header>
+ <div class="container mast">
+  <button class="brand" data-action="home" aria-label="观澜首页"><img src="/mark.svg" width="40" height="40" alt=""><b>观澜</b><small>全球简报</small></button>
+  <nav aria-label="简报导航">
+   <button data-mode="day">日报</button><button data-mode="week">周报</button>
+   <button data-mode="month">月报</button><button data-mode="archive">历史档案</button>
+   <button data-action="watch">经营观察</button>
+   <button data-mode="saved"><span data-icon="mark"></span>收藏</button>
+  </nav>
+  <div class="actions">
+   <form id="search" role="search"><button aria-label="搜索全部历史" type="submit"><span data-icon="search"></span></button><input id="term" maxlength="100" type="search" aria-label="搜索全部历史" placeholder="搜索全部历史" autocomplete="off"><kbd>/</kbd></form>
+   <button class="square" data-action="sources" title="来源与设置" aria-label="来源与设置"><span data-icon="settings"></span></button>
+  </div>
+ </div>
+</header>
+<main class="container" id="main" aria-busy="true">
+ <section class="titlebar">
+  <div><div id="eyebrow" class="eyebrow"></div><h1 id="heading">全球简报</h1></div>
+  <div class="stamp">
+   <div class="syncinfo"><button id="sourceinfo" data-action="sources">正在读取本地档案…</button></div>
+   <button id="refresh" class="primary" data-action="sync"><span data-icon="refresh"></span><span>更新</span></button>
+  </div>
+ </section>
+ <div id="notice" role="status"></div>
+ <div id="period"></div>
+ <div id="tracking"></div>
+ <div id="headlines"></div>
+ <div id="chronicle"></div>
+ <section class="columns">
+  <div class="river" id="feed">
+   <div class="feedhead"><div id="topics" aria-label="主题筛选"></div><div id="regions" aria-label="地区筛选"></div></div>
+   <div class="subbar" id="subbar"></div>
+   <div id="stories" aria-live="polite"><div class="empty">正在打开简报…</div></div>
+   <div id="pages"></div>
+  </div>
+  <aside><section id="calendar"></section><section id="observe"></section><section id="terms"></section><section id="overview"></section></aside>
+ </section>
+ <footer><span>观澜　/　全球简报</span><span>北京时间 · 仅收录部分公开报道</span><button data-action="sources">来源与设置</button><button data-action="export">导出当前结果 <span data-icon="download"></span></button></footer>
+</main>
+<dialog id="dialog" aria-labelledby="dialogTitle"><div id="sheet"></div></dialog>
+<div id="toast" role="status" hidden></div>
+<noscript>请在本机 Google Chrome 中启用 JavaScript 阅读。</noscript>
+</body></html>

@@ -1,0 +1,12 @@
+_site/
+__pycache__/
+*.py[cod]
+*.sqlite*
+*.db*
+*.log
+*.env
+.env.*
+.env
+.venv/
+data/
+*.zip

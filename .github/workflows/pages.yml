@@ -1,0 +1,68 @@
+name: 观澜公开简报
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "history/**"
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: guanlan-publish
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: 读取最新公开档案
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - name: 选择 Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: 检查阅读器与历史回放
+        run: |
+          set -eu
+          node --check hosted/reader.js
+          node --check web/app.js
+          python -B -m unittest discover -s tests -v
+      - name: 读取公开订阅并生成静态网站
+        run: python -B -m hosted.build --refresh
+      - name: 检查公开网站
+        run: node hosted/check.cjs _site
+      - name: 仅追加公开记录
+        run: |
+          set -eu
+          git diff --exit-code -- history/
+          git add -- history/
+          python -B -m hosted.check_delta
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "更新公开简报 $(date -u '+%Y-%m-%d %H:%M UTC')" -- history/
+          git push origin HEAD:main
+      - name: 上传网站文件
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: _site
+          retention-days: 1
+  publish:
+    needs: collect
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - name: 发布 GitHub Pages
+        id: pages
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
