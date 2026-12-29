@@ -249,11 +249,17 @@ body:has(dialog[open]){overflow:hidden}
  footer button:first-of-type{margin-left:0}
 }
 @media (max-width:610px){
- .brand small,.stamp .syncinfo,.periodtools button:last-child,nav svg{display:none}
+ .brand small,.channelCount,.updateYear,.periodtools button:last-child,nav svg{display:none}
+ .stamp{flex-shrink:0;gap:5px;padding-bottom:0}
+ .stamp .syncinfo{font-size:12px;line-height:1.65}
+ #sourceinfo{white-space:nowrap}
+ .syncinfo .lamp{margin-right:6px;vertical-align:2px}
  .container{width:91%}.mast{padding-top:13px;gap:8px}.actions{gap:7px}
  #search input{width:108px}#search{gap:6px;padding-inline:8px;height:35px}.actions>.square{width:35px;height:35px}
  .brand b{font-size:23px}.brand{gap:7px}.brand img{width:32px;height:32px}
  .titlebar{margin-top:18px;gap:6px}h1{font-size:27px}.headcount{font-size:12px;margin-left:11px}
+ .titlebar>div:first-child{min-width:0}
+ .headcount{white-space:nowrap}
  .headcount i{margin:0 5px}
  .eyebrow{font-size:12px;letter-spacing:0}
  #refresh{height:34px;font-size:13px;padding-inline:10px}
@@ -278,11 +284,16 @@ body:has(dialog[open]){overflow:hidden}
  .sources button{gap:5px}.sources small{font-size:11px}.sources strong{font-size:14px}
  #toast{width:max-content;text-align:center}
 }
+@media(max-width:510px){
+ .headcount{display:block;margin-left:0;margin-top:3px}
+}
 @media(max-width:390px){
- .headcount{display:block;margin-left:0;margin-top:3px}.periodtools button{font-size:12px}
+ .periodtools button{font-size:12px}
  .switcher .square{width:25px}.datepicker svg:last-of-type{display:none}
  #topics small{display:none}
- .actions #search input{width:90px}
+ .actions #search input{width:clamp(78px,26vw,101px)}
+ .syncinfo .lamp{margin-right:5px}
+ .stamp .syncinfo{font-size:11px}
 }
 .t4{background:#f8e9e6;color:#9b4835}
 nav button[data-action=watch]{color:var(--teal)}

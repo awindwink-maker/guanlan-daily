@@ -30,6 +30,28 @@ const read=(key,args={})=>api.request("/api/"+key+"?"+new URLSearchParams(args))
   assert.equal(day.count,day.calendar[anchor]);
   assert(day.count>0);
   assert(day.items.length<=24);
+  const online=global.fetch;
+  const clock=Date.now;
+  try{
+    let time=clock()+360000;
+    Date.now=()=>time;
+    global.fetch=async()=>{throw Error("offline")};
+    assert.match((await read("status")).error,/上次打开/);
+    assert.equal((await read("read",{day:anchor})).count,day.count);
+    await assert.rejects(()=>api.check(true));
+    const doc=await api.file("edition",{day:anchor});
+    assert.equal((doc.text.match(/<article>/g)||[]).length,day.count);
+    time+=61000;
+    global.fetch=online;
+    assert.doesNotMatch((await read("status")).error,/上次打开/);
+    global.fetch=async()=>({ok:true,json:()=>({latest:s.latest-1,file:"old-file.json"})});
+    await assert.rejects(()=>api.check(true),/保留较新版本/);
+    assert.equal((await read("status")).latest,s.latest);
+  }finally{
+    global.fetch=online;
+    Date.now=clock;
+    await api.check(true);
+  }
   const saved=day.items[0];
   await api.request("/api/mark",{id:saved.id,saved:true});
   assert.equal((await read("read",{mode:"archive",only_saved:"1"})).count,1);

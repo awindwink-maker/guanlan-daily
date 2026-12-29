@@ -5,6 +5,7 @@ from dataclasses import replace
 from pathlib import Path
 import json
 import os
+import re
 import tempfile
 import time
 
@@ -15,8 +16,30 @@ from sources import BY_KEY, FEEDS
 from hosted.transfer import DETAILS, ensure_public, reading, verify
 
 
+TEMPORARY={"连接超时","网络连接失败或超时","HTTP 502","HTTP 503","HTTP 504"}
+
+
+def issue(reason):
+    if reason in TEMPORARY:
+        return "transient"
+    if re.fullmatch("HTTP [45][0-9]{2}",reason):
+        return "http-"+reason[-3:]
+    if reason=="证书校验失败":
+        return "certificate"
+    if reason=="订阅地址重定向，需核对来源":
+        return "redirect"
+    return "format-or-content"
+
+
 def clean_read(source):
+    start=time.monotonic()
     result=read_source(source)
+    # Retry only brief, transient failures. Leave denials and rate limits alone.
+    if result.outcome=="error" and result.detail in TEMPORARY and time.monotonic()-start<16:
+        time.sleep(2)
+        result=read_source(source)
+    if result.outcome=="error" and source.key in BY_KEY:
+        print("channel",source.key,issue(result.detail),flush=True)
     kept=[]
     for item in result.items:
         try:
@@ -25,18 +48,29 @@ def clean_read(source):
             continue
         kept.append(item)
     if len(kept)!=len(result.items):
+        print("channel",source.key,"excluded-links",len(result.items)-len(kept),flush=True)
         result=replace(result,outcome="partial" if kept else "error",items=tuple(kept))
     return replace(result,detail=DETAILS[result.outcome])
 
 
 def gather():
-    serial=("em-","cw-")
-    with ThreadPoolExecutor(max_workers=5) as pool:
-        results=list(pool.map(clean_read,(s for s in FEEDS if not s.key.startswith(serial))))
-    for source in FEEDS:
-        if source.key.startswith(serial):
+    def series(sources):
+        results=[]
+        for source in sources:
             results.append(clean_read(source))
             time.sleep(.4)
+        return results
+    def regular():
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            return list(pool.map(clean_read,(s for s in FEEDS if not s.key.startswith(("em-","cw-")))))
+    # Keep a single connection per search provider while other domains load.
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        work=[pool.submit(regular)]
+        for prefix in ("cw-","em-"):
+            work.append(pool.submit(series,[s for s in FEEDS if s.key.startswith(prefix)]))
+        results=[r for job in work for r in job.result()]
+    if len(results)!=len(FEEDS) or {r.source for r in results}!=set(BY_KEY):
+        raise ValueError("incomplete set of source checks")
     return results
 
 

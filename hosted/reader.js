@@ -34,18 +34,27 @@
   };
   const increment=(obj,k,n=1)=>{obj[k]=(obj[k]||0)+n;};
   const files=new Map(), incoming=new Map();
-  let db, lastCheck=0, checking;
+  let db, lastCheck=0, checking, stale=false;
   async function getJSON(file,force=false){
     if(!/^[a-zA-Z0-9-]+\.json$/.test(file))throw Error("无效的资料文件");
-    const res=await fetch("./data/"+file+(force?"?check="+Math.floor(second()/60):""),{cache:force?"no-store":"default",credentials:"omit"});
-    if(!res.ok)throw Error("资料暂时不可用，请稍后检查新版。");
-    return res.json();
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),15000);
+    try{
+      const res=await fetch("./data/"+file+(force?"?check="+Math.floor(second()/60):""),
+        {cache:force?"no-store":"default",credentials:"omit",signal:controller.signal});
+      if(!res.ok)throw Error("资料暂时不可用，请稍后检查新版。");
+      return await res.json();
+    }catch(error){
+      if(error.name==="AbortError")throw Error("获取资料超时，已打开的内容仍可阅读。");
+      throw error;
+    }finally{clearTimeout(timer);}
   }
   async function check(force=false){
     if(checking)return checking;
-    if(db&&!force&&second()-lastCheck<300)return;
+    if(db&&!force&&second()-lastCheck<(stale?60:300))return;
     checking=(async()=>{
       const head=await getJSON("current.json",true);
+      if(db&&head.latest<db.latest)throw Error("站点正在同步，已保留较新版本。");
       if(!db||head.file!==db.file){
         const data=await getJSON(head.file);
         if(data.schema!==1||data.snapshots.at(-1)?.id!==head.latest)throw Error("站点正在发布，请稍后刷新。");
@@ -53,13 +62,26 @@
         data.file=head.file;
         data.latest=head.latest;
         data.lensNames=Object.keys(data.lenses);
+        // Keep a working edition until the next edition's current data can be opened.
+        if(db){
+          const latestMonth=ym(data.snapshots.at(-1).day);
+          await Promise.all([part(data.checks[latestMonth]),
+            ...data.parts.filter(p=>p.months.includes(latestMonth)).map(p=>part(p.file,unpack))]);
+        }
         db=data;
         const validFiles=new Set([...data.parts.map(x=>x.file),...Object.values(data.checks)]);
         for(const file of files.keys())if(!validFiles.has(file))files.delete(file);
       }
+      stale=false;
       lastCheck=second();
     })();
-    try{await checking;}finally{checking=null;}
+    try{await checking;}catch(error){
+      stale=true;lastCheck=second();
+      throw error;
+    }finally{checking=null;}
+  }
+  async function useLatest(){
+    try{await check();}catch(error){if(!db)throw error;}
   }
   async function part(file,convert){
     if(files.has(file))return files.get(file);
@@ -146,8 +168,8 @@
   }
   function version(c,batch){
     const wanted=batch?Number(batch):c.latest;
-    const b=c.snapshots.find(s=>s.id===wanted);
-    if(!b)throw Error("该版本不可用，请回到最新版本。");
+    const b=Number.isSafeInteger(wanted)&&c.snapshots[wanted-1];
+    if(!b||b.id!==wanted)throw Error("该版本不可用，请回到最新版本。");
     return b;
   }
   function schedule(c){
@@ -155,7 +177,8 @@
     const now=second();
     const due=Math.floor(now/3600)*3600+17*60;
     return {now,latest:c.latest,interval:3600,busy:false,next:due>now?due:due+3600,
-      error:!latest.last_ok||now-latest.last_ok>3*3600?"超过 3 小时未成功收录新一轮，页面保留上次的档案。":""};
+      error:stale?"暂时无法核对新版，正在显示上次打开的档案。恢复联网后可点“检查新版”。":
+        !latest.last_ok||now-latest.last_ok>3*3600?"超过 3 小时未成功收录新一轮，页面保留上次的档案。":""};
   }
   function notices(c){
     const today=current(), upcoming=[], past=[];
@@ -397,7 +420,7 @@
       try{localStorage.setItem(storedKey,JSON.stringify([...marks]));}catch{throw Error("浏览器未允许保存此站点的收藏");}
       return body;
     }
-    await check();
+      await useLatest();
     switch(url.pathname){
       case "/api/ping":return schedule(db);
       case "/api/status":return status(db,opt);
@@ -469,7 +492,7 @@
     return parts.join("")+'<a href="#top" class="top">回到页首</a><footer>此份档案可离线查看，访问来源需联网。</footer></body></html>';
   }
   async function file(format,options){
-    await check();
+    await useLatest();
     const c=db,report=await read(c,options,true);
     const doc=format==="edition";
     const text=doc?html(c,report,options):JSON.stringify({

@@ -125,7 +125,13 @@ function showHeader(){
   $("tracking").innerHTML=D.lens?`<div class="tracking">${button("经营观察"+icon("right"),'data-action="watch"')}<b>${esc(D.lens)}</b>
     <span>按标题和短摘匹配</span>${button(icon("close")+'取消专题','data-lens=""',"text")}</div>`:"";
   $("heading").innerHTML=esc(titles[tab])+`<span class="headcount">${D.count.toLocaleString()} 条报道${state.mode!=="day"?`<i></i>覆盖 ${D.coverage} 天`:""}</span>`;
-  $("sourceinfo").innerHTML=`<span class="lamp ${(!v||S.available!==S.total)?"warn":""}"></span>${v?`${S.available}/${S.total} 个频道可用 <i></i> ${state.batch?"版本 ":"更新于 "}${format(v.finished,format(v.finished,true).slice(0,10)!==S.today)}`:"等待首次收录"}`;
+  const fullTime=v?format(v.finished,true):"";
+  const otherDay=!!v&&fullTime.slice(0,10)!==S.today;
+  const timeLabel=state.batch?"版本":S.available?"更新于":"检查于";
+  const sourceCount=`${S.available}/${S.total} 个频道可用`;
+  $("sourceinfo").innerHTML=`<span class="lamp ${(!v||S.available!==S.total)?"warn":""}"></span>${v?
+    `<span class="channelCount">${sourceCount} <i></i> </span><span class="channelTime">${timeLabel} ${otherDay?`<span class="updateYear">${fullTime.slice(0,5)}</span>${fullTime.slice(5)}`:fullTime.slice(11)}</span>`:"等待首次收录"}`;
+  $("sourceinfo").setAttribute("aria-label",v?`${sourceCount} ${timeLabel} ${otherDay?fullTime:fullTime.slice(11)}`:"等待首次收录");
   $("refresh").disabled=S.busy;
   $("refresh").lastElementChild.textContent=S.busy?"更新中":publishedReader?"检查新版":"更新";
   if(document.activeElement!==$("term")) $("term").value=state.q;
@@ -349,7 +355,7 @@ async function check(){
     if(!p.busy&&wasBusy){
       wasBusy=false;await load();
       toast(p.error||"已检查更新，历史记录已保存");
-    }else if(reloadNeeded||!S||p.latest!==S.latest||p.busy!==S.busy||S.today!==format(p.now,true).slice(0,10)){
+    }else if(reloadNeeded||!S||p.latest!==S.latest||p.busy!==S.busy||p.error!==S.error||S.today!==format(p.now,true).slice(0,10)){
       await load();
     }
   }catch(e){fail(e);}
@@ -362,7 +368,10 @@ async function refresh(){
     try{
       await publishedReader.check(true);
       await load();
-      toast(state.batch?"当前仍是历史版本":prior===S?.latest?"当前已是最新发布版":"已读取最新发布版");
+      if(!reloadNeeded)toast(state.batch?"当前仍是历史版本":prior===S?.latest?"当前已是最新发布版":"已读取最新发布版");
+    }catch(error){
+      if(S){const p=await api("/api/ping");S.error=p.error;showHeader();}
+      throw error;
     }finally{$("refresh").disabled=false;}
     return;
   }

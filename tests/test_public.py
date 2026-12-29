@@ -1,5 +1,7 @@
 """Public build checks use only temporary files and synthetic, offline input."""
 from pathlib import Path
+from contextlib import redirect_stdout
+from io import StringIO
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from dataclasses import replace
@@ -10,7 +12,7 @@ from archive import connect
 from briefing import current,readings
 from collect import Item,Result,stamp
 from hosted.build import render_public
-from hosted.ledger import clean_read,decode,encode,publish_record,restore,update
+from hosted.ledger import clean_read,decode,encode,publish_record,restore,update,gather,issue
 from hosted.transfer import fingerprint,ensure_public
 from sources import BY_KEY
 
@@ -20,6 +22,7 @@ SAMPLE=Item("https://www.ithome.com/example",BASE,"测试芯片发布","测试�
 
 class PublicEditions(unittest.TestCase):
     def setUp(self):
+        self.enterContext(redirect_stdout(StringIO()))
         self.work=Path(self.enterContext(TemporaryDirectory()))
         self.ledger=self.work/"history"
         self.db=self.open("source")
@@ -82,6 +85,25 @@ class PublicEditions(unittest.TestCase):
             restore(self.ledger,other)
         self.assertEqual(current(other),0)
         self.assertFalse(other.execute("SELECT 1 FROM article").fetchone())
+
+    def test_transient_retry_once_and_no_retry_for_refusals(self):
+        fail=Result("it",(),"error","连接超时")
+        ok=Result("it",(SAMPLE,))
+        with patch("hosted.ledger.time.sleep") as delay,patch("hosted.ledger.read_source",side_effect=[fail,ok]) as get:
+            self.assertEqual(clean_read(BY_KEY["it"]).items,(SAMPLE,))
+            self.assertEqual(get.call_count,2)
+            delay.assert_called_once()
+        for reason in ("HTTP 403","HTTP 429","证书校验失败","订阅地址重定向，需核对来源","invalid message"):
+            with patch("hosted.ledger.read_source",return_value=replace(fail,detail=reason)) as get:
+                result=clean_read(BY_KEY["it"])
+                self.assertEqual(get.call_count,1)
+                self.assertNotIn(reason,result.detail)
+                self.assertNotIn(reason,issue(reason))
+
+    def test_all_sources_retained_in_order(self):
+        with patch("hosted.ledger.time.sleep"),patch("hosted.ledger.clean_read",side_effect=lambda s:Result(s.key)):
+            order=[r.source for r in gather()]
+        self.assertEqual(order,list(BY_KEY))
 
     def test_replay_rejects_malformed_data(self):
         other=self.open("replica")
