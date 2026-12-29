@@ -132,6 +132,11 @@ class PublicEditions(unittest.TestCase):
             return json.loads((site/"data"/filename).read_bytes())
         catalogue=get(get("current.json")["file"])
         self.assertEqual(catalogue["snapshots"][-1]["id"],2)
+        self.assertEqual(catalogue["directory"]["count"],1)
+        self.assertEqual(catalogue["directory"]["months"],{"2026-01":1})
+        self.assertEqual(catalogue["directory"]["days"],{"2026-01-01":1})
+        self.assertEqual(catalogue["directory"]["counts"],{"科技":1})
+        self.assertNotIn("items",catalogue["directory"])
         self.assertEqual(catalogue["parts"][0]["months"],["2025-12","2026-01"])
         self.assertEqual(len(get(catalogue["parts"][0]["file"])),2)
         with self.assertRaises(ValueError):

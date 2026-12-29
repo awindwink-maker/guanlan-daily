@@ -344,7 +344,7 @@ def attach_reading_notes(con,items,batch):
             item["bilingual"] = True
 
 
-def readings(con, params, *, export=False):
+def readings(con, params, *, export=False, archive_days=False):
     if set(params)-SEARCH_KEYS:
         raise ValueError("查询参数有误")
     batch = snapshot(con, params.get("batch"))
@@ -437,7 +437,7 @@ def readings(con, params, *, export=False):
                 " AND r.day>=? AND r.day<? GROUP BY r.day", (batch,str(a),str(b))))
     return dict(info,items=visible,
                 highlights=leads, timeline=history, tracks=trails, calendar=cal, month=str(a),
-                terms=keywords.most_common(8),months=months,days={} if archive else dict(digits))
+                terms=keywords.most_common(8),months=months,days={} if archive and not archive_days else dict(digits))
 
 
 def versions(con, before, day=""):

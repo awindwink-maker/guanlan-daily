@@ -8,7 +8,7 @@ import tempfile
 
 from archive import ROOT,AREAS,TOPICS,connect,local_day
 from briefing import (CHANGE,FOLLOW,HEADLINE_NAMES,SELECT,TERMS,current,
-                      describe,rank)
+                      describe,rank,readings)
 from edition import STYLE
 from hosted.ledger import restore,update,serialize
 from hosted.transfer import DETAILS,fingerprint
@@ -38,6 +38,16 @@ def hashed(folder,label,value,extension="json"):
     file=f"{label}-{sha256(body).hexdigest()[:16]}.{extension}"
     (folder/file).write_bytes(body)
     return file
+
+
+def archive_directory(db):
+    # Count merged articles rather than raw URLs. A single page can span two months.
+    data=readings(db,{"mode":"archive"},archive_days=True)
+    fields=("batch","count","counts","total","sources","pages","coverage",
+            "earliest","latest","terms","months","days")
+    if sum(data["months"].values())!=data["count"] or sum(data["days"].values())!=data["count"]:
+        raise ValueError("archive index does not match the published records")
+    return {key:data[key] for key in fields}
 
 
 def catalogue(db,folder):
@@ -84,12 +94,14 @@ def catalogue(db,folder):
                               stored=len(latest),min=min(counts,default=None),max=max(counts,default=None)))
     if row is not None or not snapshots:
         raise ValueError("invalid archive")
-    parts=[dict(file=hashed(folder,"news-"+k,rows),months=sorted(spans[k]),updates=sorted(index[k]))
+    parts=[dict(file=hashed(folder,"news-"+k,rows),months=sorted(spans[k]),updates=sorted(index[k]),
+                firstID=min(x[0] for x in rows),lastID=max(x[0] for x in rows))
            for k,rows in sorted(periods.items())]
     checks={k:hashed(folder,"checks-"+k,v) for k,v in receipts.items()}
     return dict(schema=1,topics=TOPICS,areas=AREAS,terms=TERMS,follow=FOLLOW,channels=channels,
                 notices=NOTICES,checked=CHECKED,indicators=INDICATORS,lenses=LENSES,guides=GUIDES,
-                outcomes=DETAILS,snapshots=snapshots,parts=parts,checks=checks,editionStyle=STYLE)
+                directory=archive_directory(db),outcomes=DETAILS,snapshots=snapshots,
+                parts=parts,checks=checks,editionStyle=STYLE)
 
 
 def render_public(db,dest):

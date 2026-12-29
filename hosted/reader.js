@@ -83,13 +83,25 @@
   async function useLatest(){
     try{await check();}catch(error){if(!db)throw error;}
   }
+  function retain(file,value){
+    files.delete(file);
+    files.set(file,value);
+    if(!file.startsWith("news-"))return value;
+    let items=0;
+    const keep=ym(db?.snapshots.at(-1)?.day||current());
+    for(const [name,records] of [...files.entries()].reverse()){
+      if(!name.startsWith("news-"))continue;
+      items+=records.size;
+      if(items>36000&&name!==file&&!name.startsWith("news-"+keep+"-"))files.delete(name);
+    }
+    return value;
+  }
   async function part(file,convert){
-    if(files.has(file))return files.get(file);
+    if(files.has(file))return retain(file,files.get(file));
     if(!incoming.has(file)){
       incoming.set(file,getJSON(file).then(result=>{
         const final=convert?convert(result):result;
-        files.set(file,final);
-        return final;
+        return retain(file,final);
       }).finally(()=>incoming.delete(file)));
     }
     return incoming.get(file);
@@ -116,7 +128,7 @@
   const byTime=(a,b)=>b.published-a.published||b.id-a.id;
   const broken=r=>(r.title+r.summary).includes("�");
   async function rawRows(c,batch,first,end){
-    const groups=await loadGroups(c,p=>p.months.some(k=>between(k,ym(first),ym(end))));
+    const groups=await loadGroups(c,p=>p.updates[0]<=batch&&p.months.some(k=>between(k,ym(first),ym(end))));
     const rows=[];
     for(const versions of groups){
       const item=versions.findLast(v=>v.batch<=batch);
@@ -306,10 +318,78 @@
     }
     return {highlights,timeline,overview,tracks:mode==="day"?[]:trails(c,rows)};
   }
+  const requestedPage=opt=>Math.max(1,parseInt(opt.page,10)||1);
+  function calendarFor(index,month){
+    return Object.fromEntries(Object.entries(index.days).filter(([d])=>ym(d)===ym(month)));
+  }
+  async function archivePage(c,opt,frame,marks){
+    const idx=c.directory,page=Math.min(idx.pages,requestedPage(opt));
+    const keys=Object.keys(idx.months).sort();
+    if(opt.order!=="old")keys.reverse();
+    let skip=(page-1)*24;
+    const items=[];
+    for(const k of keys){
+      if(skip>=idx.months[k]){skip-=idx.months[k];continue;}
+      const [a,b]=span("month",k+"-01");
+      const rows=query(c,await rawRows(c,idx.batch,a,b),opt,marks);
+      if(rows.length!==idx.months[k])throw Error("目录与报道数量不一致，请重新打开简报。");
+      items.push(...rows.slice(skip,skip+24-items.length));
+      if(items.length===24)break;
+      skip=0;
+    }
+    return {...frame,...idx,page,items,calendar:calendarFor(idx,frame.month)};
+  }
+  async function scanArchive(c,opt,frame,marks){
+    // Scan one publication month at a time. Keep only one page and daily highlights.
+    const keys=unique(c.parts.filter(p=>p.updates[0]<=frame.batch).flatMap(p=>p.months)).sort();
+    if(opt.order!=="old")keys.reverse();
+    const indexed=frame.batch===c.directory?.batch;
+    const calendar=indexed?calendarFor(c.directory,frame.month):{};
+    const counts={},numbers={},months={},terms={},outlets=new Set(),items=[],reps=[];
+    const wanted=requestedPage(opt),offset=(wanted-1)*24,summary=opt.q||opt.lens;
+    let total=0,count=0,tail=[];
+    for(const k of keys){
+      const cal=!indexed&&k===ym(frame.month);
+      if(opt.only_saved&&!marks.size&&!cal)continue;
+      const [a,b]=span("month",k+"-01");
+      const raw=await rawRows(c,frame.batch,a,b);
+      if(cal)for(const r of query(c,raw,{},marks))increment(calendar,r.day);
+      const group=query(c,raw,opt,marks);
+      total+=group.length;
+      for(const r of group)for(const t of r.topics)increment(counts,t);
+      const rows=group.filter(r=>!opt.topic||r.topics.includes(opt.topic));
+      if(summary)for(const daily of byDay(rows).values())reps.push(bank(daily,score));
+      if(items.length<24&&count+rows.length>offset){
+        const first=Math.max(0,offset-count);
+        items.push(...rows.slice(first,first+24-items.length));
+      }
+      tail=tail.concat(rows.slice(-24)).slice(-24);
+      count+=rows.length;
+      for(const r of rows){
+        increment(numbers,r.day);
+        increment(months,k);
+        outlets.add(r.source);
+        const title=r.title.toLowerCase();
+        for(const key of c.terms)if(key!=="AI"&&key!==opt.topic&&title.includes(key.toLowerCase()))increment(terms,key);
+      }
+    }
+    const dates=Object.keys(numbers).sort(),pages=Math.max(1,Math.ceil(count/24));
+    return {...frame,count,total,counts,months,days:numbers,calendar,sources:outlets.size,
+      earliest:dates[0],latest:dates.at(-1),coverage:dates.length,pages,page:Math.min(wanted,pages),
+      items:wanted>pages?tail.slice(-(count%24||24)):items,timeline:summary?milestones(reps):[],
+      terms:Object.entries(terms).sort((a,b)=>b[1]-a[1]).slice(0,8)};
+  }
   async function read(c,opt,all=false){
     const batch=version(c,opt.batch), mode=opt.mode||"day", today=current(), archive=mode==="archive";
     const day=opt.day||today, [start,end]=span(mode,day), through=today<batch.day?today:batch.day;
     const [month,last]=span("month",opt.month||day);
+    const narrowed=!!(opt.topic||opt.area||opt.source||opt.only_saved||opt.lens||opt.q||opt.lang);
+    if(archive&&!all){
+      const frame={mode,day,start,end,today,month,batch:batch.id,lens:opt.lens||"",timeline:[],
+        tracks:[],highlights:[],overview:[],prev:null,next:null};
+      if(!narrowed&&batch.id===c.directory?.batch)return archivePage(c,opt,frame,saved());
+      return scanArchive(c,opt,frame,saved());
+    }
     const complete=start<=month&&end>=last;
     const raw=await rawRows(c,batch.id,start,end);
     const calendar={},counts={},months={},numbers={},terms={},marks=saved();
@@ -318,7 +398,7 @@
     const result=query(c,raw,opt,marks);
     for(const r of result)for(const t of r.topics)increment(counts,t);
     const rows=result.filter(r=>!opt.topic||r.topics.includes(opt.topic));
-    const pages=Math.max(1,Math.ceil(rows.length/24)),page=Math.min(pages,Math.max(1,parseInt(opt.page,10)||1));
+    const pages=Math.max(1,Math.ceil(rows.length/24)),page=Math.min(pages,requestedPage(opt));
     for(const r of rows){
       increment(numbers,r.day);
       increment(months,ym(r.day));
@@ -333,8 +413,7 @@
       prev:archive?null:plus(start,-1),next:archive||end>=today?null:plus(end,1)};
     if(archive){
       if(opt.lens||opt.q)view.timeline=milestones([...byDay(rows).values()].map(list=>bank(list,score)));
-    }else Object.assign(view,recommend(c,rows,mode,opt.topic,start,end,through,
-       !!(opt.topic||opt.area||opt.source||opt.only_saved||opt.lens||opt.q||opt.lang)));
+    }else Object.assign(view,recommend(c,rows,mode,opt.topic,start,end,through,narrowed));
     return view;
   }
   async function watch(c,opt){
@@ -377,7 +456,7 @@
   }
   async function changes(c,opt){
     const b=version(c,opt.batch),article=+opt.article||0,page=+opt.page||1;
-    const records=await loadGroups(c,p=>!!article||p.updates.includes(b.id));
+    const records=await loadGroups(c,p=>article?(!p.firstID||between(article,p.firstID,p.lastID)):p.updates.includes(b.id));
     const section=opt.section||(article?"all":"new"),totals=article?{all:0}:{new:0,content:0,locale:0,labels:0,quality:0};
     const items=[];
     const asChange=r=>({...r,topics:r.tags,finished:version(c,r.batch).finished});
